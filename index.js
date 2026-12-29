@@ -6,7 +6,6 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
-// Service account из переменной окружения
 const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
 
 admin.initializeApp({
@@ -56,6 +55,44 @@ app.post('/send-help', async (req, res) => {
       sent: response.successCount,
       failed: response.failureCount,
     });
+  } catch (e) {
+    console.error('Error:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.post('/notify-author', async (req, res) => {
+  try {
+    if (req.headers['x-api-key'] !== API_KEY) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+
+    const { authorUid, helperNickname } = req.body;
+
+    const userDoc = await db.collection('users').doc(authorUid).get();
+    if (!userDoc.exists) {
+      return res.status(404).json({ error: 'Author not found' });
+    }
+
+    const token = userDoc.data().fcmToken;
+    if (!token) {
+      return res.json({ sent: 0, message: 'No token for author' });
+    }
+
+    const message = {
+      notification: {
+        title: 'Вам откликнулись!',
+        body: `${helperNickname} готов помочь`,
+      },
+      data: {
+        type: 'help_response',
+        authorUid,
+      },
+      token,
+    };
+
+    await admin.messaging().send(message);
+    res.json({ sent: 1 });
   } catch (e) {
     console.error('Error:', e);
     res.status(500).json({ error: e.message });
